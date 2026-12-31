@@ -206,6 +206,7 @@ class DownloadScheduler {
   }
 
   Future<void> _runJob(DownloadJob initial) async {
+    int lastNotifyMs = 0;
     final result = await _runner.execute(
       initial,
       onProgress: (snap) {
@@ -217,6 +218,11 @@ class DownloadScheduler {
           etaLabel: snap.etaLabel ?? _jobs[idx].etaLabel,
         );
         _emit();
+        final now = DateTime.now().millisecondsSinceEpoch;
+        if (now - lastNotifyMs >= 400 || (snap.progress ?? 0) >= 1.0) {
+          lastNotifyMs = now;
+          _syncNotification();
+        }
       },
     );
 
@@ -264,21 +270,8 @@ class DownloadScheduler {
     final active = _runningIds.length;
     final avgPct = active == 0
         ? -1
-        : (_jobs
-                    .where((j) => j.status == DownloadStatus.downloading)
-                    .map((j) => j.progress)
-                    .fold<double>(0, (a, b) => a + b) /
-                active *
-                100)
-            .round();
-    unawaited(
-      _notifier.update(
-        activeCount: active,
-        title: 'Bagamber ClipStudio',
-        text: active == 0 ? 'Idle' : 'Downloading $active item(s)...',
-        percent: avgPct,
-      ),
-    );
+        : (_jobs.where((j) => j.status == DownloadStatus.downloading).map((j) => j.progress).fold<double>(0, (a, b) => a + b) / active * 100).round();
+    unawaited(_notifier.update(activeCount: active, title: 'Bagamber ClipStudio', text: active == 0 ? 'Idle' : 'Downloading $active item(s)...', percent: avgPct));
   }
 }
 

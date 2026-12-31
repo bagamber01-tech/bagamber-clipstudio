@@ -44,13 +44,14 @@ class ClassifiedDownloadError {
 class YtDlpProgressParser {
   const YtDlpProgressParser();
 
+  static final RegExp _ansiRx = RegExp(r'\x1B\[[0-9;]*[A-Za-z]');
   static final RegExp _percentRx = RegExp(r'\[download\]\s+(\d+(?:\.\d+)?)%');
   static final RegExp _speedRx = RegExp(r'\bat\s+([^\s]+\/s)');
   static final RegExp _etaRx = RegExp(r'\bETA\s+(\d{1,2}:\d{2}(?::\d{2})?|Unknown)');
   static final RegExp _destRx = RegExp(r'\[(?:download|Merger|ExtractAudio)\]\s+(?:Destination:\s+|Merging formats into\s+"?)([^"\r\n]+)');
 
   YtDlpProgressSnapshot? parseLine(String rawLine) {
-    final line = rawLine.trim();
+    final line = rawLine.replaceAll(_ansiRx, '').trim();
     if (line.isEmpty) return null;
     final pctMatch = _percentRx.firstMatch(line);
     final destMatch = _destRx.firstMatch(line);

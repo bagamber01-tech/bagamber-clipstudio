@@ -106,8 +106,16 @@ class MainActivity : FlutterActivity() {
         val jobId = call.argument<String>("jobId") ?: ""
         val args = call.argument<List<String>>("args") ?: emptyList()
         runAsync(result) {
-            bootstrap.executeYtDlp(jobId, args) { line ->
-                emitEvent(mapOf("type" to "line", "jobId" to jobId, "line" to line))
+            bootstrap.executeYtDlp(jobId, args) { line, progress, etaSec ->
+                emitEvent(
+                    mapOf(
+                        "type" to "line",
+                        "jobId" to jobId,
+                        "line" to line,
+                        "progress" to progress,
+                        "etaSec" to etaSec,
+                    ),
+                )
             }
         }
     }

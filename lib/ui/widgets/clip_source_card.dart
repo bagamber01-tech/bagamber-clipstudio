@@ -140,10 +140,13 @@ class ClipSourceCard extends StatelessWidget {
               },
             ),
             const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: state.isBusy ? null : controller.findViralHooks,
-              icon: const Icon(Icons.auto_awesome, size: 18),
-              label: const Text('Find Viral Hooks'),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: state.isBusy ? null : controller.findViralHooks,
+                icon: const Icon(Icons.auto_awesome, size: 18),
+                label: const Text('Find Viral Hooks'),
+              ),
             ),
           ],
         ),

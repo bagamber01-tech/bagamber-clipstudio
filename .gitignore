@@ -52,6 +52,10 @@ app.*.map.json
 *.aab
 *.sha1
 *.sha256
+*.jks
+*.keystore
+/android/key.properties
+/.secrets/
 /windows/runner/bin/*.exe
 /windows/runner/bin/SHA256SUMS.txt
 /BagamberClipStudio-*.zip*

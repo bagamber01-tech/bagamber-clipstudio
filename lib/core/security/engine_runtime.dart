@@ -44,22 +44,48 @@ class EngineRuntime {
   })  : _method = methodChannel ??
             const MethodChannel('com.bagamber.clipstudio/engine'),
         _events = eventChannel ??
-            const EventChannel('com.bagamber.clipstudio/events'),
-        processRunner = processRunner ??
-            (Platform.isAndroid
-                ? AndroidProcessRunner(
-                    methodChannel: methodChannel,
-                    eventChannel: eventChannel,
-                  )
-                : DesktopProcessRunner());
+            const EventChannel('com.bagamber.clipstudio/events') {
+    this.processRunner = processRunner ??
+        (Platform.isAndroid
+            ? AndroidProcessRunner(
+                methodChannel: _method,
+                eventChannel: _events,
+                eventStream: nativeEvents,
+              )
+            : DesktopProcessRunner());
+  }
 
   final MethodChannel _method;
   final EventChannel _events;
-  final ProcessRunner processRunner;
+  late final ProcessRunner processRunner;
+  Stream<dynamic>? _sharedEvents;
   EngineStatus? _cached;
 
   EngineStatus? get cachedStatus => _cached;
-  Stream<dynamic> get nativeEvents => _events.receiveBroadcastStream();
+  Stream<dynamic> get nativeEvents => _sharedEvents ??= _events.receiveBroadcastStream();
+
+  /// Normalizes a native `type: line` event map into a parseable output line.
+  static String? extractProgressLine(Map<dynamic, dynamic> event) {
+    final rawLine = event['line'] is String ? event['line'] as String : '';
+    final rawProgress = event['progress'];
+    final rawEta = event['etaSec'];
+    if (rawLine.isNotEmpty && rawLine.contains('%')) return rawLine;
+    if (rawProgress is num && rawProgress >= 0) {
+      final pct = rawProgress.clamp(0, 100).toDouble().toStringAsFixed(1);
+      final etaSuffix = rawEta is num && rawEta >= 0 ? ' ETA ${_formatEta(rawEta.toInt())}' : '';
+      return '[download] $pct%$etaSuffix';
+    }
+    return rawLine.isNotEmpty ? rawLine : null;
+  }
+
+  static String _formatEta(int totalSec) {
+    final h = totalSec ~/ 3600;
+    final m = (totalSec % 3600) ~/ 60;
+    final s = totalSec % 60;
+    final mm = m.toString().padLeft(2, '0');
+    final ss = s.toString().padLeft(2, '0');
+    return h > 0 ? '$h:$mm:$ss' : '$mm:$ss';
+  }
 
   Future<EngineStatus> initialize() async {
     if (Platform.isAndroid) {
@@ -96,12 +122,14 @@ class EngineRuntime {
     if (Platform.isAndroid) {
       StreamSubscription<dynamic>? sub;
       if (onOutputLine != null) {
-        sub = _events.receiveBroadcastStream().listen((dynamic event) {
-          if (event is Map &&
-              event['type'] == 'line' &&
-              event['jobId'] == jobId &&
-              event['line'] is String) {
-            onOutputLine(event['line'] as String);
+        sub = nativeEvents.listen((dynamic event) {
+          if (event is Map && event['type'] == 'line' && event['jobId'] == jobId) {
+            final rawLine = event['line'] is String ? event['line'] as String : '';
+            if (rawLine.isNotEmpty) onOutputLine(rawLine);
+            if (!rawLine.contains('%')) {
+              final synth = extractProgressLine(event);
+              if (synth != null && synth != rawLine) onOutputLine(synth);
+            }
           }
         });
       }

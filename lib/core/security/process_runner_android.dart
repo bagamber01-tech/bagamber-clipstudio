@@ -9,13 +9,18 @@ class AndroidProcessRunner implements ProcessRunner {
   AndroidProcessRunner({
     MethodChannel? methodChannel,
     EventChannel? eventChannel,
+    Stream<dynamic>? eventStream,
   })  : _method = methodChannel ??
             const MethodChannel('com.bagamber.clipstudio/engine'),
         _events = eventChannel ??
-            const EventChannel('com.bagamber.clipstudio/events');
+            const EventChannel('com.bagamber.clipstudio/events'),
+        _sharedStream = eventStream;
 
   final MethodChannel _method;
   final EventChannel _events;
+  Stream<dynamic>? _sharedStream;
+
+  Stream<dynamic> get _eventStream => _sharedStream ??= _events.receiveBroadcastStream();
 
   @override
   Future<ProcessExecutionResult> run({
@@ -28,7 +33,7 @@ class AndroidProcessRunner implements ProcessRunner {
   }) async {
     StreamSubscription<dynamic>? sub;
     if (onOutputLine != null) {
-      sub = _events.receiveBroadcastStream().listen((dynamic event) {
+      sub = _eventStream.listen((dynamic event) {
         if (event is Map &&
             event['type'] == 'line' &&
             event['jobId'] == jobId &&

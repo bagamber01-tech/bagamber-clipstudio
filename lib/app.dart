@@ -109,6 +109,7 @@ class _BagamberClipStudioAppState extends ConsumerState<BagamberClipStudioApp> {
             themeId: settings.themeId,
             onSelectTheme: ref.read(settingsControllerProvider.notifier).setTheme,
             activeJobsCount: dlActive + (clipBusy ? 1 : 0),
+            engineReady: settings.engineStatus?.ready,
             topBanner: showUpdateBanner
                 ? _UpdateBanner(
                     version: availableUpdate.version,

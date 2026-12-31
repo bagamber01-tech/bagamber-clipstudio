@@ -80,11 +80,27 @@ class DownloadJobCard extends StatelessWidget {
             ),
             if (job.status == DownloadStatus.downloading || job.progress > 0) ...<Widget>[
               const SizedBox(height: 10),
-              LinearProgressIndicator(value: job.progress.clamp(0.0, 1.0)),
-              const SizedBox(height: 4),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: LinearProgressIndicator(
+                  minHeight: 7,
+                  value: (job.status == DownloadStatus.downloading && job.progress <= 0)
+                      ? null
+                      : job.progress.clamp(0.0, 1.0),
+                ),
+              ),
+              const SizedBox(height: 6),
               Row(
                 children: <Widget>[
-                  Text('$pct%', style: theme.textTheme.labelSmall),
+                  Text(
+                    (job.status == DownloadStatus.downloading && job.progress <= 0)
+                        ? 'Starting...'
+                        : '$pct%',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
                   if (job.speedLabel.isNotEmpty) ...<Widget>[
                     const SizedBox(width: 10),
                     Text(job.speedLabel, style: theme.textTheme.labelSmall),

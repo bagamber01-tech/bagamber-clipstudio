@@ -58,9 +58,17 @@ class _DownloadScreenState extends ConsumerState<DownloadScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text(
-                    'Multi-Platform Bulk Downloader',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                  Row(
+                    children: <Widget>[
+                      Icon(Icons.cloud_download_rounded, size: 20, color: Theme.of(context).colorScheme.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Multi-Platform Bulk Downloader',
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -74,7 +82,6 @@ class _DownloadScreenState extends ConsumerState<DownloadScreen> {
                     maxLines: 5,
                     decoration: const InputDecoration(
                       labelText: 'Paste 1 or more video URLs (one per line)',
-                      border: OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -92,20 +99,24 @@ class _DownloadScreenState extends ConsumerState<DownloadScreen> {
                         .toList(),
                   ),
                   const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: state.isBusy
+                          ? null
+                          : () async {
+                              await ctrl.enqueueRawText(_urlCtrl.text, startImmediately: true);
+                              _urlCtrl.clear();
+                            },
+                      icon: const Icon(Icons.download_rounded, size: 18),
+                      label: const Text('Download Now'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: <Widget>[
-                      FilledButton.icon(
-                        onPressed: state.isBusy
-                            ? null
-                            : () async {
-                                await ctrl.enqueueRawText(_urlCtrl.text, startImmediately: true);
-                                _urlCtrl.clear();
-                              },
-                        icon: const Icon(Icons.download_rounded, size: 18),
-                        label: const Text('Download Now'),
-                      ),
                       OutlinedButton.icon(
                         onPressed: state.isBusy
                             ? null

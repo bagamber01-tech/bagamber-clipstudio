@@ -44,7 +44,7 @@ class EngineBootstrap(private val context: Context) {
     fun executeYtDlp(
         processId: String,
         args: List<String>,
-        onLine: (String) -> Unit,
+        onLine: (line: String, progress: Double, etaSec: Long) -> Unit,
     ): Map<String, Any?> {
         if (!isReady) ensureInitialized()
         return engineLock.read {
@@ -69,8 +69,19 @@ class EngineBootstrap(private val context: Context) {
                 // Keep "--" in customCommandList so YoutubeDL.executeImpl()'s auto-appended flags
                 // (--no-cache-dir, --js-runtimes, --ffmpeg-location) always appear BEFORE "--".
                 request.addCommands(listOf("--"))
-                val response = YoutubeDL.getInstance().execute(request, processId) { _, _, line ->
-                    if (line.isNotBlank()) onLine(line)
+                var lastPct = -1
+                var lastEmitMs = 0L
+                val response = YoutubeDL.getInstance().execute(request, processId) { pct, eta, line ->
+                    val progress = if (pct.isFinite() && pct >= 0f) pct.toDouble().coerceIn(0.0, 100.0) else -1.0
+                    val isProgressLine = line.contains("[download]") && line.contains("%")
+                    val intPct = if (progress >= 0.0) progress.toInt() else -1
+                    val now = System.currentTimeMillis()
+                    val shouldEmit = !isProgressLine || intPct != lastPct || progress >= 99.9 || (now - lastEmitMs) >= 200L
+                    if (shouldEmit && (line.isNotBlank() || progress >= 0.0)) {
+                        lastPct = intPct
+                        lastEmitMs = now
+                        onLine(line, progress, eta)
+                    }
                 }
                 mapOf(
                     "exitCode" to response.exitCode,

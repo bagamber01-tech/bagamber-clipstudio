@@ -19,7 +19,7 @@ import 'settings_state.dart';
 export 'settings_state.dart';
 
 class SettingsController extends Notifier<SettingsState> {
-  static const String appVersion = '1.0.2';
+  static const String appVersion = '1.0.3';
 
   @override
   SettingsState build() => const SettingsState();

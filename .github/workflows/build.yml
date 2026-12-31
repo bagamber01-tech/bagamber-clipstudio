@@ -41,17 +41,34 @@ jobs:
           flutter-version: '3.50.0'
           channel: 'stable'
       - run: flutter pub get
-      - run: flutter build apk --release --split-per-abi --target-platform=android-arm64,android-arm
-      - name: Generate APK SHA-256 checksums
+      - name: Configure persistent Android release keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            KS_PATH="${RUNNER_TEMP}/bagamber-release.jks"
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS_PATH"
+            echo "ANDROID_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+            echo "Release keystore configured."
+          else
+            echo "::warning::Release keystore secrets missing; falling back to debug signing."
+          fi
+      - run: flutter build apk --release --split-per-abi --target-platform=android-arm64
+      - name: Generate APK SHA-256 checksum
         run: |
           cd build/app/outputs/flutter-apk
-          sha256sum app-arm64-v8a-release.apk app-armeabi-v7a-release.apk > SHA256SUMS.txt
+          sha256sum app-arm64-v8a-release.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: bagamber-clipstudio-android-apks
           path: |
             build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
             build/app/outputs/flutter-apk/SHA256SUMS.txt
 
   build_windows:
@@ -157,7 +174,6 @@ jobs:
         run: |
           mkdir -p dist
           cp release_artifacts/bagamber-clipstudio-android-apks/app-arm64-v8a-release.apk dist/BagamberClipStudio-Android-arm64-v8a.apk
-          cp release_artifacts/bagamber-clipstudio-android-apks/app-armeabi-v7a-release.apk dist/BagamberClipStudio-Android-armeabi-v7a.apk
           cp release_artifacts/bagamber-clipstudio-windows-x64-portable/BagamberClipStudio-Windows-x64-Portable.zip dist/
           (cd dist && sha256sum *.apk *.zip > SHA256SUMS.txt)
           ls -lh dist/
@@ -169,8 +185,7 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --title "Bagamber ClipStudio ${GITHUB_REF_NAME}" \
             --notes "Direct downloads for Android and Windows:
-          - **Android (most phones — 64-bit):** \`BagamberClipStudio-Android-arm64-v8a.apk\`
-          - **Android (older 32-bit phones):** \`BagamberClipStudio-Android-armeabi-v7a.apk\`
+          - **Android (arm64-v8a):** \`BagamberClipStudio-Android-arm64-v8a.apk\` (signed with persistent release key for seamless in-app auto-updates)
           - **Windows 10/11 (x64 Portable):** \`BagamberClipStudio-Windows-x64-Portable.zip\` (extract and run \`BagamberClipStudio.exe\`)
           - **Checksums:** \`SHA256SUMS.txt\`" \
             --latest

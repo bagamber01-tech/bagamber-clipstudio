@@ -1,0 +1,69 @@
+import 'package:bagamber_clipstudio/app.dart';
+import 'package:bagamber_clipstudio/core/security/secret_store.dart';
+import 'package:bagamber_clipstudio/core/storage/library_scanner.dart';
+import 'package:bagamber_clipstudio/state/app_providers.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _EmptyLibraryScanner extends LibraryScanner {
+  @override
+  Future<List<LibraryMediaItem>> scanAll() async => const <LibraryMediaItem>[];
+}
+
+void main() {
+  testWidgets('All 4 screens mount and primary buttons respond without exceptions', (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secretStoreProvider.overrideWithValue(InMemorySecretStore()),
+          libraryScannerProvider.overrideWithValue(_EmptyLibraryScanner()),
+        ],
+        child: const BagamberClipStudioApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Desktop NavigationRail renders on >=768px width.
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.text('Multi-Platform Bulk Downloader'), findsOneWidget);
+    await tester.tap(find.text('Download Now'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('enter one or more video links'), findsOneWidget);
+
+    // Switch to AI Clip screen & tap preset + Safe-Zone Guide + Split-Screen.
+    await tester.tap(find.text('AI Clip'));
+    await tester.pumpAndSettle();
+    expect(find.text('AI Viral Hook Finder'), findsOneWidget);
+    await tester.tap(find.text('TikTok'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('splitScreen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Split-Screen Background Loop'), findsOneWidget);
+    await tester.tap(find.text('Find Viral Hooks'));
+    await tester.pumpAndSettle();
+
+    // Switch to Library screen & toggle Select mode.
+    await tester.tap(find.text('Library'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Library ('), findsOneWidget);
+    await tester.tap(find.text('Select'));
+    await tester.pumpAndSettle();
+    expect(find.text('Done'), findsOneWidget);
+
+    // Switch to Settings screen & verify disabled-by-default updater + themes.
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Emerald'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Check Updates'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Check Updates'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('not configured'), findsOneWidget);
+  });
+}

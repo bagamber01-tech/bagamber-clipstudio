@@ -1,0 +1,123 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:bagamber_clipstudio/core/downloader/download_models.dart';
+import 'package:bagamber_clipstudio/core/downloader/download_scheduler.dart';
+import 'package:bagamber_clipstudio/core/downloader/metadata_fetcher.dart';
+import 'package:bagamber_clipstudio/core/downloader/queue_repository.dart';
+import 'package:bagamber_clipstudio/core/downloader/ytdlp_progress_parser.dart';
+import 'package:bagamber_clipstudio/core/security/process_runner.dart';
+import 'package:bagamber_clipstudio/core/storage/disk_space_guard.dart';
+import 'package:bagamber_clipstudio/core/storage/media_publisher.dart';
+import 'package:bagamber_clipstudio/core/storage/storage_paths.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class _TempStoragePaths extends StoragePaths {
+  _TempStoragePaths(this.root);
+  final Directory root;
+
+  @override
+  Future<Directory> downloadsDir() async => Directory(p.join(root.path, 'dl')).create(recursive: true);
+  @override
+  Future<Directory> clipsDir() async => Directory(p.join(root.path, 'clips')).create(recursive: true);
+  @override
+  Future<Directory> tempRoot() async => Directory(p.join(root.path, 'tmp')).create(recursive: true);
+}
+
+class _AlwaysOkDiskGuard extends DiskSpaceGuard {
+  const _AlwaysOkDiskGuard();
+  @override
+  Future<DiskSpaceCheckResult> checkDirectory(String directoryPath, {int requiredBytes = 0}) async =>
+      const DiskSpaceCheckResult(allowed: true, freeBytes: 10 * 1024 * 1024 * 1024);
+}
+
+void main() {
+  sqfliteFfiInit();
+
+  group('YtDlpProgressParser & MetadataFetcher', () {
+    const parser = YtDlpProgressParser();
+
+    test('parses percent, speed, ETA, and destination', () {
+      final snap = parser.parseLine('[download]  47.5% of 10.00MiB at 2.30MiB/s ETA 00:05');
+      expect(snap?.progress, closeTo(0.475, 0.001));
+      expect(snap?.speedLabel, '2.30MiB/s');
+      expect(snap?.etaLabel, '00:05');
+
+      final dest = parser.parseLine('[download] Destination: /tmp/abc/item.mp4');
+      expect(dest?.destinationPath, '/tmp/abc/item.mp4');
+    });
+
+    test('classifies HTTP 429, private/geo, network drop, and disk full', () {
+      expect(parser.classifyError('HTTP Error 429: Too Many Requests').isRetryable, isTrue);
+      expect(parser.classifyError('Private video. Sign in if you have access').kind, DownloadErrorKind.privateOrGeoBlocked);
+      expect(parser.classifyError('Connection reset by peer').isRetryable, isTrue);
+      expect(parser.classifyError('No space left on device').kind, DownloadErrorKind.diskFull);
+    });
+
+    test('parses metadata JSON progressive stream and subtitles', () {
+      const sample = '''
+      {"title":"Demo Video","duration":125,"thumbnail":"https://img.example.com/t.jpg",
+       "formats":[{"url":"https://cdn.example.com/v.mp4","vcodec":"avc1","acodec":"mp4a","height":1080}],
+       "subtitles":{"en":[{"ext":"vtt","url":"https://sub.example.com/en.vtt"}]}}
+      ''';
+      final meta = MetadataFetcher.parseMetadataJson('https://youtube.com/watch?v=1', sample);
+      expect(meta?.title, 'Demo Video');
+      expect(meta?.directVideoUrl, 'https://cdn.example.com/v.mp4');
+      expect(meta?.subtitleUrls['en'], 'https://sub.example.com/en.vtt');
+    });
+  });
+
+  group('DownloadScheduler 4-parallel concurrency & lifecycle', () {
+    test('enforces maxConcurrency=4 and completes all queued items via SQLite', () async {
+      final tmp = await Directory.systemTemp.createTemp('bc_sched_');
+      final db = await databaseFactoryFfi.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(version: 1, onCreate: (d, _) => QueueRepository.createSchema(d)),
+      );
+      final repo = QueueRepository(testDatabase: db);
+      final paths = _TempStoragePaths(tmp);
+      var running = 0;
+      var peak = 0;
+      final done = Completer<void>();
+
+      final scheduler = DownloadScheduler(
+        repository: repo,
+        storagePaths: paths,
+        publisher: MediaPublisher(storagePaths: paths),
+        diskGuard: const _AlwaysOkDiskGuard(),
+        maxConcurrency: 4,
+        cancelExecutor: (_) async {},
+        executor: (job, outTpl, onLine) async {
+          running++;
+          if (running > peak) peak = running;
+          await Future<void>.delayed(const Duration(milliseconds: 60));
+          final target = outTpl.replaceAll('%(ext)s', 'mp4');
+          await File(target).writeAsString('video');
+          onLine('[download] 100.0% of 1MiB at 1MiB/s ETA 00:00');
+          running--;
+          return const ProcessExecutionResult(exitCode: 0, output: 'ok');
+        },
+        onJobsChanged: (jobs) {
+          if (jobs.length == 6 && jobs.every((j) => j.status == DownloadStatus.completed)) {
+            if (!done.isCompleted) done.complete();
+          }
+        },
+      );
+
+      await scheduler.initialize();
+      await scheduler.enqueueUrls(
+        List<String>.generate(6, (i) => 'https://youtube.com/watch?v=vid$i'),
+        DownloadFormatPreset.mp41080,
+      );
+      await done.future.timeout(const Duration(seconds: 5));
+      expect(peak, lessThanOrEqualTo(4));
+      expect(peak, greaterThanOrEqualTo(2));
+      expect((await repo.loadAll()).every((j) => j.status == DownloadStatus.completed), isTrue);
+
+      await repo.close();
+      await tmp.delete(recursive: true);
+    });
+  });
+}

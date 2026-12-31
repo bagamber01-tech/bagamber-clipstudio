@@ -1,0 +1,176 @@
+name: Build & Verify Bagamber ClipStudio
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze_and_test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: 'stable'
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - name: Enforce 300-line file cap
+        run: |
+          OVERSIZED=$(find lib android/app/src/main/kotlin -type f \( -name '*.dart' -o -name '*.kt' \) -exec sh -c 'for f; do n=$(wc -l < "$f"); [ "$n" -gt 300 ] && echo "$f: $n"; done' _ {} +)
+          if [ -n "$OVERSIZED" ]; then echo "$OVERSIZED"; exit 1; fi
+
+  build_android:
+    needs: analyze_and_test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: 'stable'
+      - run: flutter pub get
+      - run: flutter build apk --release --split-per-abi --target-platform=android-arm64,android-arm
+      - name: Generate APK SHA-256 checksums
+        run: |
+          cd build/app/outputs/flutter-apk
+          sha256sum app-arm64-v8a-release.apk app-armeabi-v7a-release.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bagamber-clipstudio-android-apks
+          path: |
+            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+            build/app/outputs/flutter-apk/SHA256SUMS.txt
+
+  build_windows:
+    needs: analyze_and_test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: 'stable'
+      - run: flutter pub get
+
+      - name: Download & verify Windows binaries (yt-dlp, GPL FFmpeg/ffprobe, QuickJS)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $binDir = Join-Path $PWD 'windows/runner/bin'
+          $tmpDir = Join-Path $env:RUNNER_TEMP 'bc_win_bins'
+          New-Item -ItemType Directory -Force -Path $binDir, $tmpDir | Out-Null
+
+          Write-Host 'Downloading yt-dlp.exe...'
+          Invoke-WebRequest -Uri 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe' -OutFile (Join-Path $binDir 'yt-dlp.exe')
+
+          Write-Host 'Downloading BtbN Win64 GPL FFmpeg + ffprobe...'
+          $ffZip = Join-Path $tmpDir 'ffmpeg-win64-gpl.zip'
+          Invoke-WebRequest -Uri 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip' -OutFile $ffZip
+          Expand-Archive -Path $ffZip -DestinationPath (Join-Path $tmpDir 'ff_extract') -Force
+          $ffExe = Get-ChildItem -Path (Join-Path $tmpDir 'ff_extract') -Recurse -Filter 'ffmpeg.exe' | Select-Object -First 1
+          $fpExe = Get-ChildItem -Path (Join-Path $tmpDir 'ff_extract') -Recurse -Filter 'ffprobe.exe' | Select-Object -First 1
+          if (-not $ffExe -or -not $fpExe) { throw 'ffmpeg.exe or ffprobe.exe missing from archive' }
+          Copy-Item $ffExe.FullName (Join-Path $binDir 'ffmpeg.exe') -Force
+          Copy-Item $fpExe.FullName (Join-Path $binDir 'ffprobe.exe') -Force
+
+          Write-Host 'Downloading QuickJS (qjs.exe)...'
+          Invoke-WebRequest -Uri 'https://github.com/quickjs-ng/quickjs/releases/latest/download/qjs-windows-x86_64.exe' -OutFile (Join-Path $binDir 'qjs.exe')
+
+          Write-Host 'Verifying yt-dlp.exe...'
+          & (Join-Path $binDir 'yt-dlp.exe') --version
+
+          Write-Host 'Verifying ffprobe.exe...'
+          & (Join-Path $binDir 'ffprobe.exe') -version | Select-Object -First 1
+
+          Write-Host 'Verifying ffmpeg.exe codecs/filters/shaping libs...'
+          $ver = (& (Join-Path $binDir 'ffmpeg.exe') -hide_banner -version) -join "`n"
+          $enc = (& (Join-Path $binDir 'ffmpeg.exe') -hide_banner -encoders) -join "`n"
+          $flt = (& (Join-Path $binDir 'ffmpeg.exe') -hide_banner -filters) -join "`n"
+          foreach ($token in @('--enable-libass', '--enable-libharfbuzz', '--enable-libfribidi', '--enable-libx264')) {
+            if ($ver -notmatch [regex]::Escape($token)) { throw "FFmpeg missing build flag: $token" }
+          }
+          foreach ($token in @('libx264', 'aac', 'libmp3lame')) {
+            if ($enc -notmatch $token) { throw "FFmpeg missing encoder: $token" }
+          }
+          foreach ($token in @(' ass ', ' subtitles ', ' overlay ', ' amix ', ' loudnorm ', ' boxblur ')) {
+            if ($flt -notmatch $token) { throw "FFmpeg missing filter: $token" }
+          }
+
+          Write-Host 'Verifying qjs.exe...'
+          $qjsOut = & (Join-Path $binDir 'qjs.exe') -e "console.log('qjs-ok')"
+          if ($LASTEXITCODE -ne 0 -or $qjsOut -notmatch 'qjs-ok') { throw 'QuickJS verification failed' }
+
+          Get-FileHash -Algorithm SHA256 (Get-ChildItem $binDir -Filter '*.exe').FullName |
+            ForEach-Object { "$($_.Hash.ToLower())  $([IO.Path]::GetFileName($_.Path))" } |
+            Set-Content -Path (Join-Path $binDir 'SHA256SUMS.txt') -Encoding ASCII
+          Remove-Item -Recurse -Force $tmpDir
+
+      - run: flutter build windows --release
+
+      - name: Bundle binaries into Release/bin & package portable zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $releaseDir = Join-Path $PWD 'build/windows/x64/runner/Release'
+          $releaseBin = Join-Path $releaseDir 'bin'
+          New-Item -ItemType Directory -Force -Path $releaseBin | Out-Null
+          Copy-Item 'windows/runner/bin/*' $releaseBin -Force
+          $zipPath = Join-Path $PWD 'BagamberClipStudio-Windows-x64-Portable.zip'
+          if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+          Compress-Archive -Path (Join-Path $releaseDir '*') -DestinationPath $zipPath -CompressionLevel Optimal
+          $hash = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLower()
+          "$hash  BagamberClipStudio-Windows-x64-Portable.zip" |
+            Set-Content -Path (Join-Path $PWD 'BagamberClipStudio-Windows-x64-Portable.zip.sha256') -Encoding ASCII
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bagamber-clipstudio-windows-x64-portable
+          path: |
+            BagamberClipStudio-Windows-x64-Portable.zip
+            BagamberClipStudio-Windows-x64-Portable.zip.sha256
+
+  publish_release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build_android, build_windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release_artifacts
+      - name: Prepare audience-friendly release assets
+        run: |
+          mkdir -p dist
+          cp release_artifacts/bagamber-clipstudio-android-apks/app-arm64-v8a-release.apk dist/BagamberClipStudio-Android-arm64-v8a.apk
+          cp release_artifacts/bagamber-clipstudio-android-apks/app-armeabi-v7a-release.apk dist/BagamberClipStudio-Android-armeabi-v7a.apk
+          cp release_artifacts/bagamber-clipstudio-windows-x64-portable/BagamberClipStudio-Windows-x64-Portable.zip dist/
+          (cd dist && sha256sum *.apk *.zip > SHA256SUMS.txt)
+          ls -lh dist/
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "Bagamber ClipStudio ${GITHUB_REF_NAME}" \
+            --notes "Direct downloads for Android and Windows:
+          - **Android (most phones — 64-bit):** \`BagamberClipStudio-Android-arm64-v8a.apk\`
+          - **Android (older 32-bit phones):** \`BagamberClipStudio-Android-armeabi-v7a.apk\`
+          - **Windows 10/11 (x64 Portable):** \`BagamberClipStudio-Windows-x64-Portable.zip\` (extract and run \`BagamberClipStudio.exe\`)
+          - **Checksums:** \`SHA256SUMS.txt\`" \
+            --latest

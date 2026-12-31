@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <dir>__FONTS_DIR__</dir>
+  <cachedir>__CACHE_DIR__</cachedir>
+  <config></config>
+  <alias>
+    <family>sans-serif</family>
+    <prefer>
+      <family>Noto Sans</family>
+      <family>Noto Sans Arabic</family>
+      <family>Noto Nastaliq Urdu</family>
+      <family>Noto Sans Devanagari</family>
+    </prefer>
+  </alias>
+  <alias>
+    <family>Noto Nastaliq Urdu</family>
+    <prefer><family>Noto Nastaliq Urdu</family></prefer>
+  </alias>
+  <alias>
+    <family>Noto Sans Arabic</family>
+    <prefer><family>Noto Sans Arabic</family></prefer>
+  </alias>
+  <alias>
+    <family>Noto Sans Devanagari</family>
+    <prefer><family>Noto Sans Devanagari</family></prefer>
+  </alias>
+</fontconfig>

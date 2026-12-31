@@ -70,7 +70,11 @@ class DownloadJobRunner {
         onProgress(snap);
       });
       if (!res.isSuccess) {
-        final classified = parser.classifyError(res.error ?? res.output);
+        final combined = <String>[
+          if (res.error != null && res.error!.trim().isNotEmpty) res.error!,
+          if (res.output.trim().isNotEmpty) res.output,
+        ].join('\n');
+        final classified = parser.classifyError(combined);
         return JobRunResult.failed(
           classified.userMessage,
           isRetryable: classified.isRetryable,

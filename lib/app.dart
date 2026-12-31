@@ -37,6 +37,7 @@ class _BagamberClipStudioAppState extends ConsumerState<BagamberClipStudioApp> {
   Future<void> _bootstrap() async {
     if (!Platform.isAndroid) return;
     final runtime = ref.read(engineRuntimeProvider);
+    unawaited(ref.read(settingsControllerProvider.notifier).checkEngineHealth());
     final shared = await runtime.consumeSharedText();
     if (shared != null && shared.trim().isNotEmpty && mounted) {
       ref.read(routerControllerProvider.notifier).openAiClipWithUrl(shared.trim());

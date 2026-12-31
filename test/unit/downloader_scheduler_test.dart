@@ -49,11 +49,17 @@ void main() {
       expect(dest?.destinationPath, '/tmp/abc/item.mp4');
     });
 
-    test('classifies HTTP 429, private/geo, network drop, and disk full', () {
+    test('classifies HTTP 429, 403/signature, format, SSL, private/geo, network drop, disk full, and fallback ERROR line', () {
       expect(parser.classifyError('HTTP Error 429: Too Many Requests').isRetryable, isTrue);
+      expect(parser.classifyError('HTTP Error 403: Forbidden').kind, DownloadErrorKind.extractorOutdated);
+      expect(parser.classifyError('Requested format is not available').kind, DownloadErrorKind.formatUnavailable);
+      expect(parser.classifyError('SSL: CERTIFICATE_VERIFY_FAILED').kind, DownloadErrorKind.sslError);
       expect(parser.classifyError('Private video. Sign in if you have access').kind, DownloadErrorKind.privateOrGeoBlocked);
       expect(parser.classifyError('Connection reset by peer').isRetryable, isTrue);
       expect(parser.classifyError('No space left on device').kind, DownloadErrorKind.diskFull);
+      final unknown = parser.classifyError("ERROR: [generic] '--no-cache-dir' is not a valid URL");
+      expect(unknown.kind, DownloadErrorKind.unknown);
+      expect(unknown.userMessage, contains('--no-cache-dir'));
     });
 
     test('parses metadata JSON progressive stream and subtitles', () {

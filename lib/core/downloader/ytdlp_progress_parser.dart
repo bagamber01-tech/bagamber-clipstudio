@@ -1,3 +1,5 @@
+import '../security/redacted_logger.dart';
+
 /// Parsed yt-dlp stdout progress snapshot.
 class YtDlpProgressSnapshot {
   const YtDlpProgressSnapshot({
@@ -16,8 +18,11 @@ class YtDlpProgressSnapshot {
 /// High-level error classification for actionable UI messages and retry policy.
 enum DownloadErrorKind {
   rateLimited,
+  extractorOutdated,
+  formatUnavailable,
   privateOrGeoBlocked,
   networkDropped,
+  sslError,
   diskFull,
   unsupportedOrRemoved,
   unknown,
@@ -75,6 +80,34 @@ class YtDlpProgressParser {
         isRetryable: false,
       );
     }
+    if (low.contains('http error 403') ||
+        low.contains('n challenge') ||
+        low.contains('signature extraction') ||
+        low.contains('unable to extract player')) {
+      return const ClassifiedDownloadError(
+        kind: DownloadErrorKind.extractorOutdated,
+        userMessage:
+            'YouTube rejected this extractor version (403/signature). Open Settings → Update yt-dlp, then tap Retry.',
+        isRetryable: false,
+      );
+    }
+    if (low.contains('requested format is not available') ||
+        low.contains('format is not available')) {
+      return const ClassifiedDownloadError(
+        kind: DownloadErrorKind.formatUnavailable,
+        userMessage: 'Selected quality is unavailable for this video. Try Best MP4 or 480p MP4.',
+        isRetryable: false,
+      );
+    }
+    if (low.contains('certificate_verify_failed') ||
+        low.contains('sslerror') ||
+        low.contains('ssl: ')) {
+      return const ClassifiedDownloadError(
+        kind: DownloadErrorKind.sslError,
+        userMessage: 'SSL certificate error. Check your device date/time and network.',
+        isRetryable: false,
+      );
+    }
     if (low.contains('private video') ||
         low.contains('sign in to confirm') ||
         low.contains('not available in your country') ||
@@ -109,10 +142,30 @@ class YtDlpProgressParser {
         isRetryable: false,
       );
     }
-    return const ClassifiedDownloadError(
+    final detail = _extractConciseErrorLine(rawOutput);
+    return ClassifiedDownloadError(
       kind: DownloadErrorKind.unknown,
-      userMessage: 'Download failed. Check the link and connection, then tap Retry.',
+      userMessage: detail != null
+          ? 'Download failed: $detail'
+          : 'Download failed. Check the link and connection, then tap Retry.',
       isRetryable: false,
     );
+  }
+
+  String? _extractConciseErrorLine(String raw) {
+    final redactor = RedactedLogger();
+    final lines = raw
+        .split(RegExp(r'[\r\n]+'))
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    if (lines.isEmpty) return null;
+    final picked = lines.lastWhere(
+      (l) => l.toUpperCase().startsWith('ERROR:') || l.toLowerCase().contains('error:'),
+      orElse: () => lines.last,
+    );
+    final safe = redactor.redact(picked).replaceAll(RegExp(r'^ERROR:\s*'), '').trim();
+    if (safe.isEmpty) return null;
+    return safe.length > 140 ? '${safe.substring(0, 137)}...' : safe;
   }
 }

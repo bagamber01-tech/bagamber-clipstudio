@@ -6,6 +6,9 @@ import java.util.concurrent.TimeUnit
 /** Probes actual runtime FFmpeg codecs/filters required by Bagamber ClipStudio. */
 class EngineCapabilityProbe(private val bootstrap: EngineBootstrap) {
     fun probe(): Map<String, Any?> {
+        if (!bootstrap.isReady) {
+            bootstrap.ensureInitialized()
+        }
         val ffmpeg = bootstrap.ffmpegExecutable()
         if (!ffmpeg.exists()) {
             return mapOf(
@@ -13,7 +16,7 @@ class EngineCapabilityProbe(private val bootstrap: EngineBootstrap) {
                 "error" to "Bundled FFmpeg binary not found.",
             )
         }
-        val ldLib = File(bootstrap.contextFilesLibDir(), "lib")
+        val ldLib = bootstrap.ffmpegLibDir()
         val env = buildEnv(ldLib)
         val encodersOut = runQuick(ffmpeg, listOf("-hide_banner", "-encoders"), env)
         val filtersOut = runQuick(ffmpeg, listOf("-hide_banner", "-filters"), env)
@@ -25,10 +28,10 @@ class EngineCapabilityProbe(private val bootstrap: EngineBootstrap) {
         val hasOverlay = filtersOut.contains(" overlay ")
         val hasAmix = filtersOut.contains(" amix ")
         val hasLoudnorm = filtersOut.contains(" loudnorm ")
-        val libDir = File(bootstrap.nativeDir(), "libffmpeg.zip.so").exists()
+        val archivePresent = File(bootstrap.nativeDir(), "libffmpeg.zip.so").exists()
         return mapOf(
             "ok" to (hasLibx264 && hasAss && hasOverlay && hasAac),
-            "ffmpegArchivePresent" to libDir,
+            "ffmpegArchivePresent" to archivePresent,
             "libx264" to hasLibx264,
             "aac" to hasAac,
             "libmp3lame" to hasMp3,
@@ -42,8 +45,11 @@ class EngineCapabilityProbe(private val bootstrap: EngineBootstrap) {
 
     private fun buildEnv(extraLib: File): Map<String, String> {
         val map = mutableMapOf<String, String>()
-        if (extraLib.exists()) {
-            map["LD_LIBRARY_PATH"] = extraLib.absolutePath
+        val paths = listOf(extraLib, bootstrap.nativeDir())
+            .filter { it.exists() }
+            .joinToString(":") { it.absolutePath }
+        if (paths.isNotEmpty()) {
+            map["LD_LIBRARY_PATH"] = paths
         }
         map["FONTCONFIG_FILE"] = bootstrap.fontconfigFile().absolutePath
         return map
@@ -64,10 +70,5 @@ class EngineCapabilityProbe(private val bootstrap: EngineBootstrap) {
         } catch (_: Throwable) {
             ""
         }
-    }
-
-    private fun EngineBootstrap.contextFilesLibDir(): File {
-        val base = fontconfigFile().parentFile?.parentFile ?: return File("/nonexistent")
-        return File(base, "no_backup/youtubedl-android/packages/ffmpeg/usr")
     }
 }

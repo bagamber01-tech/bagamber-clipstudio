@@ -3,88 +3,23 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/ai_studio/ai_models.dart';
 import '../core/ai_studio/provider_llm.dart';
 import '../core/ai_studio/stt_provider.dart';
 import '../core/ai_studio/stt_providers_impl.dart';
 import '../core/downloader/download_models.dart';
-import '../core/security/engine_runtime.dart';
 import '../core/security/secret_store.dart';
 import '../core/updater/update_models.dart';
 import '../ui/theme/app_themes.dart';
 import 'app_providers.dart';
+import 'settings_state.dart';
 
-class SettingsState {
-  const SettingsState({
-    this.themeId = AppThemeId.midnight,
-    this.maxConcurrency = 4,
-    this.defaultFormat = DownloadFormatPreset.mp41080,
-    this.aiProvider = AiProviderId.offlineHeuristic,
-    this.customAiBaseUrl = '',
-    this.allowLocalAiHttp = false,
-    this.hasApiKey = false,
-    this.hasCookies = false,
-    this.cookiesFilePath,
-    this.updateManifestUrl = '',
-    this.updateStatusMessage,
-    this.engineStatus,
-    this.statusMessage,
-    this.isBusy = false,
-  });
-
-  final AppThemeId themeId;
-  final int maxConcurrency;
-  final DownloadFormatPreset defaultFormat;
-  final AiProviderId aiProvider;
-  final String customAiBaseUrl;
-  final bool allowLocalAiHttp;
-  final bool hasApiKey;
-  final bool hasCookies;
-  final String? cookiesFilePath;
-  final String updateManifestUrl;
-  final String? updateStatusMessage;
-  final EngineStatus? engineStatus;
-  final String? statusMessage;
-  final bool isBusy;
-
-  SettingsState copyWith({
-    AppThemeId? themeId,
-    int? maxConcurrency,
-    DownloadFormatPreset? defaultFormat,
-    AiProviderId? aiProvider,
-    String? customAiBaseUrl,
-    bool? allowLocalAiHttp,
-    bool? hasApiKey,
-    bool? hasCookies,
-    String? cookiesFilePath,
-    bool clearCookies = false,
-    String? updateManifestUrl,
-    String? updateStatusMessage,
-    EngineStatus? engineStatus,
-    String? statusMessage,
-    bool? isBusy,
-  }) =>
-      SettingsState(
-        themeId: themeId ?? this.themeId,
-        maxConcurrency: maxConcurrency ?? this.maxConcurrency,
-        defaultFormat: defaultFormat ?? this.defaultFormat,
-        aiProvider: aiProvider ?? this.aiProvider,
-        customAiBaseUrl: customAiBaseUrl ?? this.customAiBaseUrl,
-        allowLocalAiHttp: allowLocalAiHttp ?? this.allowLocalAiHttp,
-        hasApiKey: hasApiKey ?? this.hasApiKey,
-        hasCookies: hasCookies ?? this.hasCookies,
-        cookiesFilePath: clearCookies ? null : (cookiesFilePath ?? this.cookiesFilePath),
-        updateManifestUrl: updateManifestUrl ?? this.updateManifestUrl,
-        updateStatusMessage: updateStatusMessage ?? this.updateStatusMessage,
-        engineStatus: engineStatus ?? this.engineStatus,
-        statusMessage: statusMessage ?? this.statusMessage,
-        isBusy: isBusy ?? this.isBusy,
-      );
-}
+export 'settings_state.dart';
 
 class SettingsController extends Notifier<SettingsState> {
-  static const String appVersion = '1.0.0';
+  static const String appVersion = '1.0.2';
 
   @override
   SettingsState build() => const SettingsState();
@@ -93,6 +28,7 @@ class SettingsController extends Notifier<SettingsState> {
   void setMaxConcurrency(int n) => state = state.copyWith(maxConcurrency: n.clamp(1, 4));
   void setDefaultFormat(DownloadFormatPreset fmt) => state = state.copyWith(defaultFormat: fmt);
   void setAllowLocalAiHttp(bool val) => state = state.copyWith(allowLocalAiHttp: val);
+  void dismissUpdateBanner() => state = state.copyWith(updateBannerDismissed: true);
 
   Future<void> setAiProvider(AiProviderId id) async {
     final key = await ref.read(secretStoreProvider).read('${SecretKeys.aiApiKeyPrefix}${id.id}');
@@ -184,8 +120,7 @@ class SettingsController extends Notifier<SettingsState> {
     );
     final path = picked.isNotEmpty ? picked.first.path : null;
     if (path == null) return;
-    final file = File(path);
-    final content = await file.readAsString();
+    final content = await File(path).readAsString();
     if (content.length > 512 * 1024 || !content.contains('# Netscape HTTP Cookie File')) {
       state = state.copyWith(statusMessage: 'Invalid Netscape cookies.txt file.');
       return;
@@ -243,6 +178,7 @@ class SettingsController extends Notifier<SettingsState> {
     if (trimmed.isEmpty) {
       state = state.copyWith(
         updateManifestUrl: '',
+        clearAvailableUpdate: true,
         updateStatusMessage: 'Auto-update disabled.',
       );
       return;
@@ -258,16 +194,31 @@ class SettingsController extends Notifier<SettingsState> {
     );
   }
 
-  Future<void> checkForUpdates() async {
-    state = state.copyWith(isBusy: true);
+  Future<void> checkForUpdates({bool silent = false}) async {
+    if (!silent) state = state.copyWith(isBusy: true);
+    final hint = Platform.isWindows ? 'Windows-x64-Portable.zip' : 'arm64-v8a.apk';
     final res = await ref.read(updateCheckerProvider).check(
           currentVersion: appVersion,
           configuredManifestUrl: state.updateManifestUrl,
+          preferredAssetHint: hint,
         );
-    final label = res.status == UpdateStatus.updateAvailable && res.manifest != null
-        ? '${res.message} (${res.manifest!.version})'
-        : res.message;
-    state = state.copyWith(isBusy: false, updateStatusMessage: label);
+    final hasUpdate = res.status == UpdateStatus.updateAvailable && res.manifest != null;
+    if (silent && !hasUpdate) return;
+    state = state.copyWith(
+      isBusy: false,
+      updateStatusMessage: res.message,
+      availableUpdate: hasUpdate ? res.manifest : null,
+      clearAvailableUpdate: !hasUpdate,
+      updateBannerDismissed: hasUpdate ? false : state.updateBannerDismissed,
+    );
+  }
+
+  Future<void> openAvailableUpdate() async {
+    final manifest = state.availableUpdate;
+    if (manifest == null) return;
+    final check = ref.read(urlValidatorProvider).validateHttpsEndpoint(manifest.downloadUrl);
+    if (!check.isValid) return;
+    await launchUrl(check.uri!, mode: LaunchMode.externalApplication);
   }
 }
 

@@ -21,6 +21,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final TextEditingController _updateUrlCtrl = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    _updateUrlCtrl.text = ref.read(settingsControllerProvider).updateManifestUrl;
+  }
+
+  @override
   void dispose() {
     _apiKeyCtrl.dispose();
     _customUrlCtrl.dispose();
@@ -248,6 +254,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
+                  runSpacing: 8,
                   children: <Widget>[
                     OutlinedButton(
                       onPressed: () => ctrl.saveUpdateManifestUrl(_updateUrlCtrl.text),
@@ -257,6 +264,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       onPressed: s.isBusy ? null : ctrl.checkForUpdates,
                       child: const Text('Check Updates'),
                     ),
+                    if (s.availableUpdate != null)
+                      FilledButton.icon(
+                        onPressed: ctrl.openAvailableUpdate,
+                        icon: const Icon(Icons.download_rounded, size: 16),
+                        label: Text('Download v${s.availableUpdate!.version}'),
+                      ),
                   ],
                 ),
                 if (s.updateStatusMessage != null) ...<Widget>[
@@ -271,7 +284,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         const Card(
           child: ListTile(
             leading: Icon(Icons.info_outline),
-            title: Text('Bagamber ClipStudio v1.0.0'),
+            title: Text('Bagamber ClipStudio v${SettingsController.appVersion}'),
             subtitle: Text('Local-first media suite • Powered by yt-dlp, FFmpeg (libass/HarfBuzz/FriBidi), QuickJS, Noto Fonts & Flutter.'),
           ),
         ),

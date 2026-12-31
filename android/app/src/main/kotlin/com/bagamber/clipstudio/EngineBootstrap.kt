@@ -153,7 +153,10 @@ class EngineBootstrap(private val context: Context) {
 
     fun statusMap(): Map<String, Any?> {
         val version = if (isReady) {
-            runCatching { YoutubeDL.getInstance().version(context) }.getOrNull()
+            runCatching {
+                YoutubeDL.getInstance().version(context)
+                    ?: YoutubeDL.getInstance().versionName(context)
+            }.getOrNull()
         } else {
             null
         }

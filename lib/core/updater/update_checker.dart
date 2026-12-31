@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import '../security/url_validator.dart';
 import 'update_models.dart';
 
-/// Configurable HTTPS-only update checker; gracefully disabled when URL is empty.
+/// Configurable HTTPS-only update checker supporting JSON manifests and GitHub Releases API.
 class UpdateChecker {
   UpdateChecker({
     http.Client? client,
@@ -19,6 +19,7 @@ class UpdateChecker {
   Future<UpdateCheckResult> check({
     required String currentVersion,
     required String configuredManifestUrl,
+    String? preferredAssetHint,
   }) async {
     final trimmed = configuredManifestUrl.trim();
     if (trimmed.isEmpty) {
@@ -36,7 +37,13 @@ class UpdateChecker {
     }
     try {
       final resp = await _client
-          .get(check.uri!)
+          .get(
+            check.uri!,
+            headers: const <String, String>{
+              'Accept': 'application/vnd.github+json, application/json',
+              'User-Agent': 'BagamberClipStudio',
+            },
+          )
           .timeout(const Duration(seconds: 12));
       if (resp.statusCode != 200) {
         return UpdateCheckResult(
@@ -48,33 +55,36 @@ class UpdateChecker {
       if (decoded is! Map<String, Object?>) {
         return const UpdateCheckResult(
           status: UpdateStatus.error,
-          message: 'Invalid update manifest format.',
+          message: 'Invalid update manifest format (expected JSON).',
         );
       }
-      final manifest = ReleaseManifest.tryParse(decoded);
+      final manifest = ReleaseManifest.tryParse(
+        decoded,
+        preferredAssetHint: preferredAssetHint,
+      );
       if (manifest == null) {
         return const UpdateCheckResult(
           status: UpdateStatus.error,
-          message: 'Update manifest missing version or download URL.',
+          message: 'Update response missing version or download URL.',
         );
       }
       final dlCheck = _validator.validateHttpsEndpoint(manifest.downloadUrl);
       if (!dlCheck.isValid) {
         return const UpdateCheckResult(
           status: UpdateStatus.error,
-          message: 'Manifest download URL must use https://.',
+          message: 'Release download URL must use https://.',
         );
       }
       if (compareSemver(manifest.version, currentVersion) > 0) {
         return UpdateCheckResult(
           status: UpdateStatus.updateAvailable,
-          message: 'Version ${manifest.version} is available.',
+          message: 'Update v${manifest.version} is available.',
           manifest: manifest,
         );
       }
       return UpdateCheckResult(
         status: UpdateStatus.upToDate,
-        message: 'You are on the latest version ($currentVersion).',
+        message: 'You are on the latest version (v$currentVersion).',
       );
     } catch (_) {
       return const UpdateCheckResult(

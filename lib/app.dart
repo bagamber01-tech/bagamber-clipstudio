@@ -35,6 +35,9 @@ class _BagamberClipStudioAppState extends ConsumerState<BagamberClipStudioApp> {
   }
 
   Future<void> _bootstrap() async {
+    if (Platform.isAndroid || Platform.isWindows) {
+      unawaited(ref.read(settingsControllerProvider.notifier).checkForUpdates(silent: true));
+    }
     if (!Platform.isAndroid) return;
     final runtime = ref.read(engineRuntimeProvider);
     unawaited(ref.read(settingsControllerProvider.notifier).checkEngineHealth());
@@ -66,6 +69,8 @@ class _BagamberClipStudioAppState extends ConsumerState<BagamberClipStudioApp> {
     final router = ref.watch(routerControllerProvider);
     final dlActive = ref.watch(downloaderControllerProvider.select((s) => s.activeCount));
     final clipBusy = ref.watch(clipControllerProvider.select((s) => s.isBusy));
+    final availableUpdate = settings.availableUpdate;
+    final showUpdateBanner = availableUpdate != null && !settings.updateBannerDismissed;
 
     const screens = <Widget>[
       DownloadScreen(),
@@ -104,8 +109,65 @@ class _BagamberClipStudioAppState extends ConsumerState<BagamberClipStudioApp> {
             themeId: settings.themeId,
             onSelectTheme: ref.read(settingsControllerProvider.notifier).setTheme,
             activeJobsCount: dlActive + (clipBusy ? 1 : 0),
+            topBanner: showUpdateBanner
+                ? _UpdateBanner(
+                    version: availableUpdate.version,
+                    onDownload: () => unawaited(
+                      ref.read(settingsControllerProvider.notifier).openAvailableUpdate(),
+                    ),
+                    onDismiss: ref.read(settingsControllerProvider.notifier).dismissUpdateBanner,
+                  )
+                : null,
             body: IndexedStack(index: router.tabIndex, children: screens),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _UpdateBanner extends StatelessWidget {
+  const _UpdateBanner({
+    required this.version,
+    required this.onDownload,
+    required this.onDismiss,
+  });
+
+  final String version;
+  final VoidCallback onDownload;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.primaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: Row(
+          children: <Widget>[
+            Icon(Icons.system_update_rounded, size: 18, color: scheme.onPrimaryContainer),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Update v$version available',
+                style: TextStyle(
+                  color: scheme.onPrimaryContainer,
+                  fontWeight: FontWeight.w600,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            TextButton(
+              onPressed: onDownload,
+              child: const Text('Download'),
+            ),
+            IconButton(
+              tooltip: 'Dismiss update banner',
+              icon: Icon(Icons.close, size: 18, color: scheme.onPrimaryContainer),
+              onPressed: onDismiss,
+            ),
+          ],
         ),
       ),
     );

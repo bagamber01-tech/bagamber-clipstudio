@@ -11,6 +11,7 @@ class AppShell extends StatelessWidget {
     required this.onSelectTheme,
     required this.body,
     this.activeJobsCount = 0,
+    this.topBanner,
     super.key,
   });
 
@@ -20,6 +21,7 @@ class AppShell extends StatelessWidget {
   final ValueChanged<AppThemeId> onSelectTheme;
   final Widget body;
   final int activeJobsCount;
+  final Widget? topBanner;
 
   static const List<NavigationDestination> _destinations = <NavigationDestination>[
     NavigationDestination(
@@ -71,28 +73,35 @@ class AppShell extends StatelessWidget {
           ),
         ],
       ),
-      body: isWide
-          ? Row(
-              children: <Widget>[
-                NavigationRail(
-                  selectedIndex: selectedIndex,
-                  onDestinationSelected: onSelectTab,
-                  labelType: NavigationRailLabelType.all,
-                  destinations: _destinations
-                      .map(
-                        (d) => NavigationRailDestination(
-                          icon: d.icon,
-                          selectedIcon: d.selectedIcon,
-                          label: Text(d.label),
-                        ),
-                      )
-                      .toList(),
-                ),
-                const VerticalDivider(width: 1),
-                Expanded(child: body),
-              ],
-            )
-          : body,
+      body: Column(
+        children: <Widget>[
+          if (topBanner != null) topBanner!,
+          Expanded(
+            child: isWide
+                ? Row(
+                    children: <Widget>[
+                      NavigationRail(
+                        selectedIndex: selectedIndex,
+                        onDestinationSelected: onSelectTab,
+                        labelType: NavigationRailLabelType.all,
+                        destinations: _destinations
+                            .map(
+                              (d) => NavigationRailDestination(
+                                icon: d.icon,
+                                selectedIcon: d.selectedIcon,
+                                label: Text(d.label),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                      const VerticalDivider(width: 1),
+                      Expanded(child: body),
+                    ],
+                  )
+                : body,
+          ),
+        ],
+      ),
       bottomNavigationBar: isWide
           ? null
           : NavigationBar(

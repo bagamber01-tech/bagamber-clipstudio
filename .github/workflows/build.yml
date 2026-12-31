@@ -24,7 +24,7 @@ jobs:
       - run: flutter test
       - name: Enforce 300-line file cap
         run: |
-          OVERSIZED=$(find lib android/app/src/main/kotlin -type f \( -name '*.dart' -o -name '*.kt' \) -exec sh -c 'for f; do n=$(wc -l < "$f"); [ "$n" -gt 300 ] && echo "$f: $n"; done' _ {} +)
+          OVERSIZED=$(find lib android/app/src/main/kotlin -type f \( -name '*.dart' -o -name '*.kt' \) -exec sh -c 'for f; do n=$(wc -l < "$f"); if [ "$n" -gt 300 ]; then echo "$f: $n"; fi; done' _ {} +)
           if [ -n "$OVERSIZED" ]; then echo "$OVERSIZED"; exit 1; fi
 
   build_android:
